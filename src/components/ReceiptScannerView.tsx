@@ -21,6 +21,7 @@ import type {
   ReceiptRecord,
 } from '../types/domain';
 import type { SaveExpenseInput } from '../server/expenseService';
+import { CameraCaptureModal } from './CameraCaptureModal';
 import { ExpenseForm } from './ExpenseForm';
 import { Button, Card, Input } from './ui/Primitives';
 
@@ -34,7 +35,26 @@ interface ReceiptScannerViewProps {
   onExpenseCreated: () => Promise<void>;
 }
 
-const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+const ACCEPTED_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+];
+
+function resolveAcceptedMimeType(file: File): string {
+  const mime = (file.type || '').toLowerCase();
+  if (mime === 'image/jpg') return 'image/jpeg';
+  if (ACCEPTED_TYPES.includes(mime)) return mime;
+
+  const ext = file.name.split('.').pop()?.toLowerCase();
+  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+  if (ext === 'png') return 'image/png';
+  if (ext === 'webp') return 'image/webp';
+  if (ext === 'pdf') return 'application/pdf';
+  return '';
+}
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -49,11 +69,12 @@ function fileToBase64(file: File): Promise<string> {
 }
 
 async function prepareOcrPayload(
-  file: File
+  file: File,
+  resolvedMimeType: string
 ): Promise<{ fileBase64: string; mimeType: string }> {
   // Funções serverless na Vercel possuem limite de 4,5 MB no corpo JSON da requisição.
   // Fotos grandes de celular são redimensionadas apenas para o OCR, mantendo o original no Storage.
-  if (file.type.startsWith('image/') && file.size > 2.5 * 1024 * 1024) {
+  if (resolvedMimeType.startsWith('image/') && file.size > 2.5 * 1024 * 1024) {
     try {
       const dataUrl = await fileToBase64(file);
       const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -82,7 +103,7 @@ async function prepareOcrPayload(
 
   return {
     fileBase64: await fileToBase64(file),
-    mimeType: file.type,
+    mimeType: resolvedMimeType,
   };
 }
 
@@ -98,6 +119,7 @@ export function ReceiptScannerView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -123,12 +145,27 @@ export function ReceiptScannerView({
     setEditedItems([]);
   }
 
+  function handleOpenCamera() {
+    setSavedNotice(false);
+    setAnalyzeError(null);
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.mediaDevices &&
+      typeof navigator.mediaDevices.getUserMedia === 'function'
+    ) {
+      setCameraModalOpen(true);
+      return;
+    }
+    cameraInputRef.current?.click();
+  }
+
   async function handleFileSelected(file: File | undefined) {
     if (!file) return;
     setSavedNotice(false);
     setAnalyzeError(null);
 
-    if (!ACCEPTED_TYPES.includes(file.type)) {
+    const resolvedMime = resolveAcceptedMimeType(file);
+    if (!resolvedMime) {
       setAnalyzeError('Formato não aceito. Envie JPG, JPEG, PNG, WEBP ou PDF.');
       return;
     }
@@ -138,9 +175,16 @@ export function ReceiptScannerView({
       return;
     }
 
+    const normalizedFile =
+      file.type === resolvedMime
+        ? file
+        : new File([file], file.name, { type: resolvedMime });
+
     if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setSelectedFile(file);
-    setPreviewUrl(file.type.startsWith('image/') ? URL.createObjectURL(file) : null);
+    setSelectedFile(normalizedFile);
+    setPreviewUrl(
+      resolvedMime.startsWith('image/') ? URL.createObjectURL(normalizedFile) : null
+    );
     setAnalysisResult(null);
     setEditedCnpj('');
     setEditedItems([]);
@@ -148,7 +192,7 @@ export function ReceiptScannerView({
     // Inicia leitura automática via servidor seguro (ainda exige confirmação manual antes de salvar!)
     setAnalyzing(true);
     try {
-      const prepared = await prepareOcrPayload(file);
+      const prepared = await prepareOcrPayload(normalizedFile, resolvedMime);
       const res = await analyzeReceiptOnServer({
         fileBase64: prepared.fileBase64,
         mimeType: prepared.mimeType,
@@ -304,16 +348,24 @@ export function ReceiptScannerView({
                 ref={fileInputRef}
                 type="file"
                 accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
-                className="hidden"
-                onChange={(e) => handleFileSelected(e.target.files?.[0])}
+                className="sr-only"
+                onChange={(e) => {
+                  const chosen = e.target.files?.[0];
+                  e.target.value = '';
+                  handleFileSelected(chosen);
+                }}
               />
               <input
                 ref={cameraInputRef}
                 type="file"
                 accept="image/*"
                 capture="environment"
-                className="hidden"
-                onChange={(e) => handleFileSelected(e.target.files?.[0])}
+                className="sr-only"
+                onChange={(e) => {
+                  const captured = e.target.files?.[0];
+                  e.target.value = '';
+                  handleFileSelected(captured);
+                }}
               />
 
               <Button
@@ -327,7 +379,7 @@ export function ReceiptScannerView({
               <Button
                 variant="outline"
                 size="lg"
-                onClick={() => cameraInputRef.current?.click()}
+                onClick={handleOpenCamera}
               >
                 <Camera className="h-4 w-4" />
                 <span>Usar câmera</span>
@@ -608,6 +660,13 @@ export function ReceiptScannerView({
           </Card>
         </div>
       )}
+
+      <CameraCaptureModal
+        open={cameraModalOpen}
+        onClose={() => setCameraModalOpen(false)}
+        onCapture={(capturedFile) => handleFileSelected(capturedFile)}
+        onFallbackNativeCamera={() => cameraInputRef.current?.click()}
+      />
     </div>
   );
 }
