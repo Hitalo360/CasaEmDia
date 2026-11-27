@@ -4,22 +4,25 @@ import {
   Camera,
   CheckCircle2,
   FileText,
+  Plus,
   RefreshCw,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { analyzeReceiptOnServer, uploadReceiptToPrivateStorage } from '../lib/api';
-import { formatCentsToBRL, formatDateBR } from '../lib/finance';
+import { formatCentsToBRL, formatDateBR, parseBRLToCents } from '../lib/finance';
 import type {
   Category,
   DuplicateMatch,
   Expense,
   FamilyMember,
+  ReceiptLineItem,
   ReceiptOcrExtraction,
   ReceiptRecord,
 } from '../types/domain';
 import type { SaveExpenseInput } from '../server/expenseService';
 import { ExpenseForm } from './ExpenseForm';
-import { Button, Card } from './ui/Primitives';
+import { Button, Card, Input } from './ui/Primitives';
 
 interface ReceiptScannerViewProps {
   familyId: string;
@@ -107,6 +110,8 @@ export function ReceiptScannerView({
   } | null>(null);
 
   const [savedNotice, setSavedNotice] = useState(false);
+  const [editedCnpj, setEditedCnpj] = useState<string>('');
+  const [editedItems, setEditedItems] = useState<ReceiptLineItem[]>([]);
 
   function resetAll() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -114,6 +119,8 @@ export function ReceiptScannerView({
     setPreviewUrl(null);
     setAnalysisResult(null);
     setAnalyzeError(null);
+    setEditedCnpj('');
+    setEditedItems([]);
   }
 
   async function handleFileSelected(file: File | undefined) {
@@ -135,6 +142,8 @@ export function ReceiptScannerView({
     setSelectedFile(file);
     setPreviewUrl(file.type.startsWith('image/') ? URL.createObjectURL(file) : null);
     setAnalysisResult(null);
+    setEditedCnpj('');
+    setEditedItems([]);
 
     // Inicia leitura automática via servidor seguro (ainda exige confirmação manual antes de salvar!)
     setAnalyzing(true);
@@ -146,6 +155,8 @@ export function ReceiptScannerView({
         fileName: file.name,
       });
       setAnalysisResult(res);
+      setEditedCnpj(res.extraction.merchant_cnpj ?? '');
+      setEditedItems(res.extraction.items ?? []);
     } catch (err) {
       setAnalyzeError(
         err instanceof Error
@@ -156,6 +167,7 @@ export function ReceiptScannerView({
         fileHash: '',
         extraction: {
           merchant_name: null,
+          merchant_cnpj: null,
           purchase_date: null,
           subtotal_cents: null,
           discount_cents: null,
@@ -164,6 +176,7 @@ export function ReceiptScannerView({
           change_cents: null,
           suggested_category: 'Outros',
           additional_notes: null,
+          items: [],
           confidence: 0,
           unreadable: true,
           unreadable_reason:
@@ -188,6 +201,9 @@ export function ReceiptScannerView({
     const { storagePath } = await uploadReceiptToPrivateStorage(familyId, selectedFile);
 
     const ext = analysisResult.extraction;
+    const cleanCnpj = editedCnpj.trim() || null;
+    const cleanItems = editedItems.filter((item) => item.name.trim().length > 0);
+
     return {
       storage_path: storagePath,
       file_name: selectedFile.name,
@@ -203,7 +219,34 @@ export function ReceiptScannerView({
       change_cents: ext.change_cents,
       suggested_category: ext.suggested_category,
       ocr_confidence: ext.confidence,
+      ocr_raw_json: {
+        merchant_cnpj: cleanCnpj,
+        items: cleanItems,
+      },
     };
+  }
+
+  function updateItem(index: number, patch: Partial<ReceiptLineItem>) {
+    setEditedItems((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item))
+    );
+  }
+
+  function removeItem(index: number) {
+    setEditedItems((prev) => prev.filter((_, idx) => idx !== index));
+  }
+
+  function addEmptyItem() {
+    setEditedItems((prev) => [
+      ...prev,
+      {
+        name: '',
+        quantity: 1,
+        unit: 'UN',
+        unit_price_cents: null,
+        total_price_cents: null,
+      },
+    ]);
   }
 
   return (
@@ -323,8 +366,11 @@ export function ReceiptScannerView({
             )}
 
             {analyzing && (
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-                Analisando comprovante via OCR e inteligência artificial...
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 flex items-center gap-3">
+                <span className="h-4 w-4 rounded-full border-2 border-blue-600 border-t-transparent animate-spin shrink-0" />
+                <span>
+                  Analisando nota fiscal com Google Gemini (estabelecimento, CNPJ, itens e totais)...
+                </span>
               </div>
             )}
 
@@ -335,6 +381,19 @@ export function ReceiptScannerView({
                   <span className="font-mono-num font-semibold text-slate-900">
                     {Math.round(analysisResult.extraction.confidence * 100)}%
                   </span>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-xs font-medium text-slate-600">
+                    CNPJ do estabelecimento
+                  </label>
+                  <Input
+                    type="text"
+                    value={editedCnpj}
+                    onChange={(e) => setEditedCnpj(e.target.value)}
+                    placeholder="00.000.000/0000-00 (se visível)"
+                    className="h-9 text-xs font-mono-num"
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs">
@@ -380,6 +439,112 @@ export function ReceiptScannerView({
                     </span>
                   </p>
                 )}
+
+                <div className="border-t border-slate-100 pt-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-700">
+                      Itens extraídos da nota ({editedItems.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={addEmptyItem}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Adicionar item</span>
+                    </button>
+                  </div>
+
+                  {editedItems.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      Nenhum produto discriminado detectado. Você pode adicionar manualmente ou salvar apenas o valor total.
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                      {editedItems.map((item, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 space-y-2"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              type="text"
+                              value={item.name}
+                              onChange={(e) => updateItem(idx, { name: e.target.value })}
+                              placeholder="Nome do produto"
+                              className="h-8 text-xs flex-1 bg-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => removeItem(idx)}
+                              aria-label="Remover item"
+                              className="h-8 w-8 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <div>
+                              <span className="text-[11px] text-slate-500 block">Qtd</span>
+                              <Input
+                                type="number"
+                                step="any"
+                                min={0}
+                                value={item.quantity}
+                                onChange={(e) =>
+                                  updateItem(idx, {
+                                    quantity: Math.max(0, Number(e.target.value) || 0),
+                                  })
+                                }
+                                className="h-7 text-xs font-mono-num bg-white"
+                              />
+                            </div>
+                            <div>
+                              <span className="text-[11px] text-slate-500 block">Unit. (R$)</span>
+                              <Input
+                                type="text"
+                                inputMode="decimal"
+                                defaultValue={
+                                  item.unit_price_cents !== null
+                                    ? (item.unit_price_cents / 100).toFixed(2).replace('.', ',')
+                                    : ''
+                                }
+                                onBlur={(e) => {
+                                  const cents = parseBRLToCents(e.target.value);
+                                  updateItem(idx, {
+                                    unit_price_cents: e.target.value.trim() ? cents : null,
+                                  });
+                                }}
+                                placeholder="0,00"
+                                className="h-7 text-xs font-mono-num bg-white"
+                              />
+                            </div>
+                            <div>
+                              <span className="text-[11px] text-slate-500 block">Total (R$)</span>
+                              <Input
+                                type="text"
+                                inputMode="decimal"
+                                defaultValue={
+                                  item.total_price_cents !== null
+                                    ? (item.total_price_cents / 100).toFixed(2).replace('.', ',')
+                                    : ''
+                                }
+                                onBlur={(e) => {
+                                  const cents = parseBRLToCents(e.target.value);
+                                  updateItem(idx, {
+                                    total_price_cents: e.target.value.trim() ? cents : null,
+                                  });
+                                }}
+                                placeholder="0,00"
+                                className="h-7 text-xs font-mono-num bg-white"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </Card>

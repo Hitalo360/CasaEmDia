@@ -463,10 +463,54 @@ export function ExpensesListView({
             )}
 
             {detailExpense.receipts && detailExpense.receipts.length > 0 && (
-              <div className="space-y-2 border-t border-slate-100 pt-4">
+              <div className="space-y-3 border-t border-slate-100 pt-4">
                 <h3 className="text-xs font-semibold text-slate-500">
                   Comprovante anexado (armazenamento privado)
                 </h3>
+                {detailExpense.receipts[0].ocr_raw_json?.merchant_cnpj && (
+                  <p className="text-xs text-slate-600">
+                    CNPJ:{' '}
+                    <span className="font-mono-num font-medium text-slate-900">
+                      {detailExpense.receipts[0].ocr_raw_json.merchant_cnpj}
+                    </span>
+                  </p>
+                )}
+                {Array.isArray(detailExpense.receipts[0].ocr_raw_json?.items) &&
+                  detailExpense.receipts[0].ocr_raw_json.items.length > 0 && (
+                    <div className="rounded-lg border border-slate-200 overflow-hidden">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                            <th className="text-left font-medium px-3 py-2">Produto</th>
+                            <th className="text-right font-medium px-2 py-2">Qtd</th>
+                            <th className="text-right font-medium px-3 py-2">Unitário</th>
+                            <th className="text-right font-medium px-3 py-2">Total</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {detailExpense.receipts[0].ocr_raw_json.items.map((item, i) => (
+                            <tr key={i}>
+                              <td className="px-3 py-1.5 text-slate-800">{item.name}</td>
+                              <td className="px-2 py-1.5 text-right font-mono-num text-slate-600">
+                                {item.quantity}
+                                {item.unit ? ` ${item.unit}` : ''}
+                              </td>
+                              <td className="px-3 py-1.5 text-right font-mono-num text-slate-600">
+                                {item.unit_price_cents !== null
+                                  ? formatCentsToBRL(item.unit_price_cents)
+                                  : '—'}
+                              </td>
+                              <td className="px-3 py-1.5 text-right font-mono-num font-medium text-slate-900">
+                                {item.total_price_cents !== null
+                                  ? formatCentsToBRL(item.total_price_cents)
+                                  : '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 {receiptUrlLoading && (
                   <p className="text-xs text-slate-500">Gerando acesso seguro...</p>
                 )}

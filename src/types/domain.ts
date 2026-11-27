@@ -45,6 +45,20 @@ export interface ExpenseSplit {
   amount_cents: number;
 }
 
+export interface ReceiptLineItem {
+  name: string;
+  quantity: number;
+  unit: string | null;
+  unit_price_cents: number | null;
+  total_price_cents: number | null;
+}
+
+export interface ReceiptOcrRawJson {
+  merchant_cnpj?: string | null;
+  items?: ReceiptLineItem[];
+  [key: string]: unknown;
+}
+
 export interface ReceiptRecord {
   id: string;
   family_id: string;
@@ -64,6 +78,7 @@ export interface ReceiptRecord {
   change_cents: number | null;
   suggested_category: string | null;
   ocr_confidence: number | null;
+  ocr_raw_json?: ReceiptOcrRawJson | null;
   created_at: string;
 }
 
@@ -103,6 +118,7 @@ export interface Settlement {
 
 export interface ReceiptOcrExtraction {
   merchant_name: string | null;
+  merchant_cnpj: string | null;
   purchase_date: string | null; // YYYY-MM-DD
   subtotal_cents: number | null;
   discount_cents: number | null;
@@ -111,6 +127,7 @@ export interface ReceiptOcrExtraction {
   change_cents: number | null;
   suggested_category: string;
   additional_notes: string | null;
+  items: ReceiptLineItem[];
   confidence: number; // 0 a 1
   unreadable: boolean;
   unreadable_reason: string | null;

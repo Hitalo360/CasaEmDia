@@ -5,6 +5,7 @@ import type {
   FamilyMember,
   MemberFinancialSummary,
   MonthlySettlementResult,
+  ReceiptLineItem,
   ReceiptOcrExtraction,
   ReceiptRecord,
 } from '../types/domain.js';
@@ -417,6 +418,59 @@ export function suggestCategoryFromText(merchantOrDescription: string, extraText
  * - Nunca usar valor pago em dinheiro ou troco ou subtotal bruto como valor total.
  * - Quando há subtotal e desconto, garante consistência de total = subtotal - desconto caso total esteja ausente ou igual ao subtotal.
  */
+function normalizeCnpj(rawCnpj: string | null | undefined): string | null {
+  if (!rawCnpj || typeof rawCnpj !== 'string') return null;
+  const digits = rawCnpj.replace(/\D/g, '');
+  if (digits.length !== 14) return null;
+  return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12, 14)}`;
+}
+
+function sanitizeReceiptItems(rawItems: unknown): ReceiptLineItem[] {
+  if (!Array.isArray(rawItems)) return [];
+  const clean: ReceiptLineItem[] = [];
+  for (const item of rawItems) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Partial<ReceiptLineItem>;
+    const name = typeof row.name === 'string' ? row.name.trim() : '';
+    if (!name) continue;
+
+    const quantity =
+      typeof row.quantity === 'number' && Number.isFinite(row.quantity) && row.quantity > 0
+        ? Number(row.quantity.toFixed(3))
+        : 1;
+
+    const unit =
+      typeof row.unit === 'string' && row.unit.trim().length > 0
+        ? row.unit.trim().slice(0, 16)
+        : null;
+
+    const unitPriceCents =
+      typeof row.unit_price_cents === 'number' &&
+      Number.isFinite(row.unit_price_cents) &&
+      row.unit_price_cents >= 0
+        ? Math.round(row.unit_price_cents)
+        : null;
+
+    const totalPriceCents =
+      typeof row.total_price_cents === 'number' &&
+      Number.isFinite(row.total_price_cents) &&
+      row.total_price_cents >= 0
+        ? Math.round(row.total_price_cents)
+        : unitPriceCents !== null
+          ? Math.round(unitPriceCents * quantity)
+          : null;
+
+    clean.push({
+      name,
+      quantity,
+      unit,
+      unit_price_cents: unitPriceCents,
+      total_price_cents: totalPriceCents,
+    });
+  }
+  return clean.slice(0, 100);
+}
+
 export function sanitizeReceiptExtraction(
   raw: Partial<ReceiptOcrExtraction>
 ): ReceiptOcrExtraction {
@@ -459,11 +513,15 @@ export function sanitizeReceiptExtraction(
   }
 
   const merchantName = raw.merchant_name?.trim() || null;
+  const merchantCnpj = normalizeCnpj(raw.merchant_cnpj);
+  const items = sanitizeReceiptItems(raw.items);
+
+  const itemsText = items.map((i) => i.name).join(' ');
   const suggestedCategory =
     raw.suggested_category &&
     (DEFAULT_CATEGORY_NAMES as readonly string[]).includes(raw.suggested_category)
       ? raw.suggested_category
-      : suggestCategoryFromText(merchantName ?? '', raw.additional_notes ?? '');
+      : suggestCategoryFromText(merchantName ?? '', `${raw.additional_notes ?? ''} ${itemsText}`);
 
   const confidence =
     typeof raw.confidence === 'number' && Number.isFinite(raw.confidence)
@@ -476,6 +534,7 @@ export function sanitizeReceiptExtraction(
 
   return {
     merchant_name: merchantName,
+    merchant_cnpj: merchantCnpj,
     purchase_date:
       raw.purchase_date && /^\d{4}-\d{2}-\d{2}$/.test(raw.purchase_date)
         ? raw.purchase_date
@@ -487,6 +546,7 @@ export function sanitizeReceiptExtraction(
     change_cents: change,
     suggested_category: suggestedCategory,
     additional_notes: raw.additional_notes?.trim() || null,
+    items,
     confidence,
     unreadable,
     unreadable_reason: unreadable

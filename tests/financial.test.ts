@@ -352,3 +352,50 @@ test('Teste 7 — Segurança: isolamento estrito por família (RLS no SQL + bloq
     /Despesa não encontrada ou acesso negado/
   );
 });
+
+test('Teste 8 — Extração de CNPJ e itens da nota fiscal higieniza sem inventar dados', () => {
+  const extracted = sanitizeReceiptExtraction({
+    merchant_name: 'Mercado Paulista Ltda',
+    merchant_cnpj: '12345678000190',
+    purchase_date: '2026-11-20',
+    subtotal_cents: 4500,
+    discount_cents: 500,
+    total_cents: 4000,
+    items: [
+      {
+        name: 'Arroz Integral 1kg',
+        quantity: 2,
+        unit: 'UN',
+        unit_price_cents: 1250,
+        total_price_cents: 2500,
+      },
+      {
+        name: 'Café Torrado 500g',
+        quantity: 1,
+        unit: 'UN',
+        unit_price_cents: 2000,
+        total_price_cents: 2000,
+      },
+    ],
+    confidence: 0.94,
+  });
+
+  assert.equal(extracted.merchant_cnpj, '12.345.678/0001-90');
+  assert.equal(extracted.items.length, 2);
+  assert.equal(extracted.items[0].name, 'Arroz Integral 1kg');
+  assert.equal(extracted.items[0].quantity, 2);
+  assert.equal(extracted.items[0].unit_price_cents, 1250);
+  assert.equal(extracted.items[0].total_price_cents, 2500);
+  assert.equal(extracted.suggested_category, 'Supermercado');
+
+  // Quando ilegível ou sem CNPJ/itens, não inventa dados
+  const empty = sanitizeReceiptExtraction({
+    merchant_cnpj: '123',
+    items: [],
+    unreadable: true,
+  });
+  assert.equal(empty.merchant_cnpj, null);
+  assert.deepEqual(empty.items, []);
+  assert.equal(empty.unreadable, true);
+});
+

@@ -4,7 +4,12 @@ import {
   calculateEqualSplit,
   validateSplitsSum,
 } from '../lib/finance.js';
-import type { ExpenseSplit, ExpenseType, SplitMode } from '../types/domain.js';
+import type {
+  ExpenseSplit,
+  ExpenseType,
+  ReceiptOcrRawJson,
+  SplitMode,
+} from '../types/domain.js';
 
 export interface SaveExpenseInput {
   description: string;
@@ -33,6 +38,7 @@ export interface SaveExpenseInput {
     change_cents: number | null;
     suggested_category: string | null;
     ocr_confidence: number | null;
+    ocr_raw_json?: ReceiptOcrRawJson | null;
   } | null;
 }
 
@@ -220,6 +226,7 @@ export async function createExpenseAuthoritative(
       change_cents: cleanInput.receipt.change_cents,
       suggested_category: cleanInput.receipt.suggested_category,
       ocr_confidence: cleanInput.receipt.ocr_confidence,
+      ocr_raw_json: cleanInput.receipt.ocr_raw_json ?? null,
     });
 
     if (receiptErr) {
