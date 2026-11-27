@@ -1,4 +1,4 @@
-import { getSupabaseConfig } from '../src/server/supabaseServer';
+import { getSupabaseConfig } from '../src/server/supabaseServer.js';
 
 export default function handler(_req: any, res: any) {
   const supa = getSupabaseConfig();

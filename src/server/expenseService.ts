@@ -3,8 +3,8 @@ import {
   calculateCustomSplit,
   calculateEqualSplit,
   validateSplitsSum,
-} from '../lib/finance';
-import type { ExpenseSplit, ExpenseType, SplitMode } from '../types/domain';
+} from '../lib/finance.js';
+import type { ExpenseSplit, ExpenseType, SplitMode } from '../types/domain.js';
 
 export interface SaveExpenseInput {
   description: string;

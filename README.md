@@ -69,12 +69,17 @@ npm run dev
 
 ## 4. Publicação na Vercel
 
-1. Envie o repositório para o GitHub, GitLab ou Bitbucket.
-2. Importe o projeto na [Vercel](https://vercel.com/).
-3. O arquivo `vercel.json` já configura o build (`npm run build`), saída (`dist`), headers de segurança, roteamento SPA e funções serverless em `/api/*`.
-4. Em **Settings → Environment Variables** da Vercel, cadastre todas as 5 variáveis listadas na seção 2 (`GEMINI_API_KEY`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, além de `APP_URL` com seu domínio final da Vercel).
+1. Envie o repositório para o GitHub (`main` com o `package.json` na raiz).
+2. Importe o projeto na [Vercel](https://vercel.com/) e confira em **Settings → Build and Deployment**:
+   - **Framework Preset:** `Vite`
+   - **Root Directory:** `.` (ou vazio — raiz do repositório)
+   - **Install Command:** `npm install`
+   - **Build Command:** `npm run build`
+   - **Output Directory:** `dist`
+3. O arquivo `vercel.json` já configura o build (`npm run build`), instalação (`npm install`), saída (`dist`), headers de segurança, roteamento SPA e funções serverless em `/api/*`.
+4. Em **Settings → Environment Variables** da Vercel, cadastre todas as variáveis (`GEMINI_API_KEY`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, além de `APP_URL` com seu domínio final da Vercel).
 5. No painel do Supabase em **Authentication → URL Configuration**, adicione a URL da Vercel em **Site URL** e **Redirect URLs**.
-6. Clique em **Deploy**.
+6. Faça um **Redeploy** (recomendado marcar *Clear Build Cache* caso o primeiro deploy tenha ocorrido antes do envio completo dos arquivos).
 
 ---
 

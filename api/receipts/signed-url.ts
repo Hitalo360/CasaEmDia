@@ -1,4 +1,4 @@
-import { authenticateRequest } from '../../src/server/supabaseServer';
+import { authenticateRequest } from '../../src/server/supabaseServer.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {

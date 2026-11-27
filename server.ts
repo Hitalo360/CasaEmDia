@@ -4,18 +4,18 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
-import { authenticateRequest, getSupabaseConfig } from './src/server/supabaseServer';
-import { analyzeReceiptDocument } from './src/server/receiptAnalyzer';
+import { authenticateRequest, getSupabaseConfig } from './src/server/supabaseServer.js';
+import { analyzeReceiptDocument } from './src/server/receiptAnalyzer.js';
 import {
   createExpenseAuthoritative,
   deleteExpenseAuthoritative,
   updateExpenseAuthoritative,
-} from './src/server/expenseService';
+} from './src/server/expenseService.js';
 import {
   createFamilyAuthoritative,
   FamilyServiceError,
   joinFamilyAuthoritative,
-} from './src/server/familyService';
+} from './src/server/familyService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

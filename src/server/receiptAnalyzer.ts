@@ -4,8 +4,8 @@ import {
   DEFAULT_CATEGORY_NAMES,
   detectPotentialDuplicateExpense,
   sanitizeReceiptExtraction,
-} from '../lib/finance';
-import type { DuplicateMatch, Expense, ReceiptOcrExtraction, ReceiptRecord } from '../types/domain';
+} from '../lib/finance.js';
+import type { DuplicateMatch, Expense, ReceiptOcrExtraction, ReceiptRecord } from '../types/domain.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 const ALLOWED_MIME_TYPES = new Set([

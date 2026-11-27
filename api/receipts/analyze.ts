@@ -1,5 +1,5 @@
-import { authenticateRequest } from '../../src/server/supabaseServer';
-import { analyzeReceiptDocument } from '../../src/server/receiptAnalyzer';
+import { authenticateRequest } from '../../src/server/supabaseServer.js';
+import { analyzeReceiptDocument } from '../../src/server/receiptAnalyzer.js';
 
 export const config = {
   api: {

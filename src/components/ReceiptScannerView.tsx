@@ -45,6 +45,44 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
+async function prepareOcrPayload(
+  file: File
+): Promise<{ fileBase64: string; mimeType: string }> {
+  // Funções serverless na Vercel possuem limite de 4,5 MB no corpo JSON da requisição.
+  // Fotos grandes de celular são redimensionadas apenas para o OCR, mantendo o original no Storage.
+  if (file.type.startsWith('image/') && file.size > 2.5 * 1024 * 1024) {
+    try {
+      const dataUrl = await fileToBase64(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Imagem inválida'));
+        el.src = dataUrl;
+      });
+      const maxDim = 2000;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        return {
+          fileBase64: canvas.toDataURL('image/jpeg', 0.85),
+          mimeType: 'image/jpeg',
+        };
+      }
+    } catch {
+      // Continua com arquivo original caso falhe a compressão no canvas
+    }
+  }
+
+  return {
+    fileBase64: await fileToBase64(file),
+    mimeType: file.type,
+  };
+}
+
 export function ReceiptScannerView({
   familyId,
   userId,
@@ -101,10 +139,10 @@ export function ReceiptScannerView({
     // Inicia leitura automática via servidor seguro (ainda exige confirmação manual antes de salvar!)
     setAnalyzing(true);
     try {
-      const fileBase64 = await fileToBase64(file);
+      const prepared = await prepareOcrPayload(file);
       const res = await analyzeReceiptOnServer({
-        fileBase64,
-        mimeType: file.type,
+        fileBase64: prepared.fileBase64,
+        mimeType: prepared.mimeType,
         fileName: file.name,
       });
       setAnalysisResult(res);

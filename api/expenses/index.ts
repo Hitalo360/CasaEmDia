@@ -1,5 +1,5 @@
-import { authenticateRequest } from '../../src/server/supabaseServer';
-import { createExpenseAuthoritative } from '../../src/server/expenseService';
+import { authenticateRequest } from '../../src/server/supabaseServer.js';
+import { createExpenseAuthoritative } from '../../src/server/expenseService.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {

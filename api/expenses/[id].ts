@@ -1,8 +1,8 @@
-import { authenticateRequest } from '../../src/server/supabaseServer';
+import { authenticateRequest } from '../../src/server/supabaseServer.js';
 import {
   deleteExpenseAuthoritative,
   updateExpenseAuthoritative,
-} from '../../src/server/expenseService';
+} from '../../src/server/expenseService.js';
 
 export default async function handler(req: any, res: any) {
   const expenseId = Array.isArray(req.query?.id) ? req.query.id[0] : req.query?.id;

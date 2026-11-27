@@ -7,7 +7,7 @@ import type {
   MonthlySettlementResult,
   ReceiptOcrExtraction,
   ReceiptRecord,
-} from '../types/domain';
+} from '../types/domain.js';
 
 export const DEFAULT_CATEGORY_NAMES = [
   'Supermercado',

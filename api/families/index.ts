@@ -1,8 +1,8 @@
-import { authenticateRequest } from '../../src/server/supabaseServer';
+import { authenticateRequest } from '../../src/server/supabaseServer.js';
 import {
   createFamilyAuthoritative,
   FamilyServiceError,
-} from '../../src/server/familyService';
+} from '../../src/server/familyService.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
