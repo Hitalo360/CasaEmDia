@@ -1,0 +1,410 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Camera,
+  CheckCircle2,
+  FileText,
+  RefreshCw,
+  Upload,
+} from 'lucide-react';
+import { analyzeReceiptOnServer, uploadReceiptToPrivateStorage } from '../lib/api';
+import { formatCentsToBRL, formatDateBR } from '../lib/finance';
+import type {
+  Category,
+  DuplicateMatch,
+  Expense,
+  FamilyMember,
+  ReceiptOcrExtraction,
+  ReceiptRecord,
+} from '../types/domain';
+import type { SaveExpenseInput } from '../server/expenseService';
+import { ExpenseForm } from './ExpenseForm';
+import { Button, Card } from './ui/Primitives';
+
+interface ReceiptScannerViewProps {
+  familyId: string;
+  userId: string;
+  members: FamilyMember[];
+  categories: Category[];
+  existingExpenses: Expense[];
+  existingReceipts: ReceiptRecord[];
+  onExpenseCreated: () => Promise<void>;
+}
+
+const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      resolve(result);
+    };
+    reader.onerror = () => reject(new Error('Falha ao ler arquivo selecionado.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+export function ReceiptScannerView({
+  familyId,
+  userId,
+  members,
+  categories,
+  existingExpenses,
+  existingReceipts,
+  onExpenseCreated,
+}: ReceiptScannerViewProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+
+  const [analysisResult, setAnalysisResult] = useState<{
+    fileHash: string;
+    extraction: ReceiptOcrExtraction;
+    duplicateMatches: DuplicateMatch[];
+  } | null>(null);
+
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  function resetAll() {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setSelectedFile(null);
+    setPreviewUrl(null);
+    setAnalysisResult(null);
+    setAnalyzeError(null);
+  }
+
+  async function handleFileSelected(file: File | undefined) {
+    if (!file) return;
+    setSavedNotice(false);
+    setAnalyzeError(null);
+
+    if (!ACCEPTED_TYPES.includes(file.type)) {
+      setAnalyzeError('Formato não aceito. Envie JPG, JPEG, PNG, WEBP ou PDF.');
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      setAnalyzeError('O arquivo excede o limite de 10 MB.');
+      return;
+    }
+
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setSelectedFile(file);
+    setPreviewUrl(file.type.startsWith('image/') ? URL.createObjectURL(file) : null);
+    setAnalysisResult(null);
+
+    // Inicia leitura automática via servidor seguro (ainda exige confirmação manual antes de salvar!)
+    setAnalyzing(true);
+    try {
+      const fileBase64 = await fileToBase64(file);
+      const res = await analyzeReceiptOnServer({
+        fileBase64,
+        mimeType: file.type,
+        fileName: file.name,
+      });
+      setAnalysisResult(res);
+    } catch (err) {
+      setAnalyzeError(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao processar comprovante. Você pode preencher manualmente.'
+      );
+      setAnalysisResult({
+        fileHash: '',
+        extraction: {
+          merchant_name: null,
+          purchase_date: null,
+          subtotal_cents: null,
+          discount_cents: null,
+          total_cents: null,
+          amount_paid_cents: null,
+          change_cents: null,
+          suggested_category: 'Outros',
+          additional_notes: null,
+          confidence: 0,
+          unreadable: true,
+          unreadable_reason:
+            'Falha na leitura automática do comprovante. Preencha os campos manualmente para confirmar.',
+        },
+        duplicateMatches: [],
+      });
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  const matchedCategoryId = useMemo(() => {
+    if (!analysisResult) return categories[0]?.id ?? '';
+    const target = analysisResult.extraction.suggested_category.toLowerCase();
+    const found = categories.find((c) => c.name.toLowerCase() === target);
+    return found?.id ?? categories.find((c) => c.slug === 'outros')?.id ?? '';
+  }, [analysisResult, categories]);
+
+  async function uploadAndBuildReceiptPayload(): Promise<SaveExpenseInput['receipt']> {
+    if (!selectedFile || !analysisResult) return null;
+    const { storagePath } = await uploadReceiptToPrivateStorage(familyId, selectedFile);
+
+    const ext = analysisResult.extraction;
+    return {
+      storage_path: storagePath,
+      file_name: selectedFile.name,
+      mime_type: selectedFile.type,
+      file_size_bytes: selectedFile.size,
+      file_hash: analysisResult.fileHash || `${selectedFile.name}-${selectedFile.size}`,
+      merchant_name: ext.merchant_name,
+      receipt_date: ext.purchase_date,
+      subtotal_cents: ext.subtotal_cents,
+      discount_cents: ext.discount_cents,
+      total_cents: ext.total_cents,
+      amount_paid_cents: ext.amount_paid_cents,
+      change_cents: ext.change_cents,
+      suggested_category: ext.suggested_category,
+      ocr_confidence: ext.confidence,
+    };
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">
+            Ler Comprovante com IA
+          </h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Envie uma foto, cupom fiscal ou PDF. Os dados passam por revisão obrigatória antes de salvar.
+          </p>
+        </div>
+        {selectedFile && (
+          <Button variant="outline" size="sm" onClick={resetAll}>
+            <RefreshCw className="h-4 w-4" />
+            <span>Enviar outro comprovante</span>
+          </Button>
+        )}
+      </div>
+
+      {savedNotice && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 flex items-center gap-2.5">
+          <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+          <span>
+            Despesa e comprovante salvos com segurança no banco de dados e Storage privado!
+          </span>
+        </div>
+      )}
+
+      {!selectedFile ? (
+        <Card className="p-8 sm:p-12">
+          <div className="max-w-lg mx-auto text-center space-y-5">
+            <div className="mx-auto h-14 w-14 rounded-2xl bg-slate-100 text-slate-800 flex items-center justify-center">
+              <Upload className="h-6 w-6" />
+            </div>
+
+            <div className="space-y-1.5">
+              <h2 className="text-lg font-semibold text-slate-900">
+                Selecione ou fotografe a nota fiscal
+              </h2>
+              <p className="text-sm text-slate-500">
+                Formatos aceitos: JPG, JPEG, PNG, WEBP ou PDF (máx. 10 MB).
+              </p>
+            </div>
+
+            {analyzeError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+                {analyzeError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                className="hidden"
+                onChange={(e) => handleFileSelected(e.target.files?.[0])}
+              />
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => handleFileSelected(e.target.files?.[0])}
+              />
+
+              <Button
+                variant="primary"
+                size="lg"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload className="h-4 w-4" />
+                <span>Escolher arquivo</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="lg"
+                onClick={() => cameraInputRef.current?.click()}
+              >
+                <Camera className="h-4 w-4" />
+                <span>Usar câmera</span>
+              </Button>
+            </div>
+          </div>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Coluna Esquerda: Preview + Resumo da Leitura */}
+          <Card className="lg:col-span-5 p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900 truncate">
+                  {selectedFile.name}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {(selectedFile.size / 1024).toFixed(0)} KB · {selectedFile.type}
+                </p>
+              </div>
+            </div>
+
+            {previewUrl ? (
+              <div className="rounded-lg border border-slate-200 bg-slate-100 overflow-hidden max-h-96 flex items-center justify-center">
+                <img
+                  src={previewUrl}
+                  alt="Pré-visualização do comprovante enviado"
+                  className="max-h-96 w-auto object-contain"
+                />
+              </div>
+            ) : (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 py-12 flex flex-col items-center justify-center gap-2 text-slate-600">
+                <FileText className="h-10 w-10 text-slate-400" />
+                <span className="text-sm font-medium">Documento PDF selecionado</span>
+              </div>
+            )}
+
+            {analyzing && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+                Analisando comprovante via OCR e inteligência artificial...
+              </div>
+            )}
+
+            {!analyzing && analysisResult && (
+              <div className="space-y-3 border-t border-slate-100 pt-4">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-slate-500">Confiança da leitura</span>
+                  <span className="font-mono-num font-semibold text-slate-900">
+                    {Math.round(analysisResult.extraction.confidence * 100)}%
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-lg bg-slate-50 p-2.5">
+                    <span className="text-slate-500 block">Subtotal</span>
+                    <span className="font-mono-num font-medium text-slate-900">
+                      {analysisResult.extraction.subtotal_cents !== null
+                        ? formatCentsToBRL(analysisResult.extraction.subtotal_cents)
+                        : '—'}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-slate-50 p-2.5">
+                    <span className="text-slate-500 block">Descontos</span>
+                    <span className="font-mono-num font-medium text-emerald-700">
+                      {analysisResult.extraction.discount_cents !== null
+                        ? `- ${formatCentsToBRL(analysisResult.extraction.discount_cents)}`
+                        : '—'}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-slate-50 p-2.5">
+                    <span className="text-slate-500 block">Valor recebido</span>
+                    <span className="font-mono-num font-medium text-slate-700">
+                      {analysisResult.extraction.amount_paid_cents !== null
+                        ? formatCentsToBRL(analysisResult.extraction.amount_paid_cents)
+                        : '—'}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-slate-50 p-2.5">
+                    <span className="text-slate-500 block">Troco</span>
+                    <span className="font-mono-num font-medium text-slate-700">
+                      {analysisResult.extraction.change_cents !== null
+                        ? formatCentsToBRL(analysisResult.extraction.change_cents)
+                        : '—'}
+                    </span>
+                  </div>
+                </div>
+
+                {analysisResult.extraction.purchase_date && (
+                  <p className="text-xs text-slate-500">
+                    Data detectada no cupom:{' '}
+                    <span className="font-mono-num font-medium text-slate-800">
+                      {formatDateBR(analysisResult.extraction.purchase_date)}
+                    </span>
+                  </p>
+                )}
+              </div>
+            )}
+          </Card>
+
+          {/* Coluna Direita: Tela de Revisão e Confirmação Obrigatória */}
+          <Card className="lg:col-span-7 p-6 space-y-5">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">
+                Revisão obrigatória antes de salvar
+              </h2>
+              <p className="text-sm text-slate-500">
+                Confira ou corrija os campos extraídos antes de confirmar o lançamento.
+              </p>
+            </div>
+
+            {analyzeError && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                {analyzeError}
+              </div>
+            )}
+
+            {!analyzing && analysisResult?.extraction.unreadable && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 flex items-start gap-2.5 text-sm text-amber-900">
+                <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">Leitura parcial ou comprovante ilegível</p>
+                  <p className="text-amber-800 mt-0.5">
+                    {analysisResult.extraction.unreadable_reason}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {!analyzing && analysisResult && (
+              <ExpenseForm
+                key={`${selectedFile.name}-${analysisResult.fileHash}`}
+                familyId={familyId}
+                userId={userId}
+                members={members}
+                categories={categories}
+                existingExpenses={existingExpenses}
+                existingReceipts={existingReceipts}
+                prefill={{
+                  description: analysisResult.extraction.merchant_name ?? '',
+                  amountCents: analysisResult.extraction.total_cents,
+                  purchaseDate: analysisResult.extraction.purchase_date,
+                  categoryId: matchedCategoryId,
+                  notes: analysisResult.extraction.additional_notes,
+                  initialDuplicates: analysisResult.duplicateMatches,
+                }}
+                beforeSaveUpload={uploadAndBuildReceiptPayload}
+                submitLabel="Confirmar e Salvar Despesa"
+                onCancel={resetAll}
+                onSaved={async () => {
+                  await onExpenseCreated();
+                  resetAll();
+                  setSavedNotice(true);
+                }}
+              />
+            )}
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}
